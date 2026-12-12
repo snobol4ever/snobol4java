@@ -1,4 +1,4 @@
-// Core.java — F, Γ, PATTERN, Slice, NULL, SNOBOL (the match frame), Ϣ (the match stack), Generator (yield return)
+// Core.java — F, Γ, Generator (yield return), PATTERN, Slice, NULL, SNOBOL (the match frame), Ϣ (the match stack)
 //
 // C#'s "public static partial class S4" is one class spread over nine files.  Java has no partial classes,
 // so each file is one class and the files inherit in a chain, Core <- Primitives <- Composition <- Assignment
@@ -11,6 +11,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
@@ -20,17 +21,42 @@ public class Core {
     @SuppressWarnings("serial") public static final class F extends RuntimeException { public F(String message) { super(message, null, false, false); } }
     public static PATTERN Γ(PATTERN P) { return P; } // patterns are immutable, so a copy is the pattern itself
 /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-    // Java has no yield return.  A Generator is what the C# compiler makes of a method that yields: a state
-    // machine.  advance() switches on state, the resume point after the last yield return, and runs until it
-    // yields (yield_return(resume, slice)) or ends (yield_break()).  Locals that live across a yield are fields.
+    // Java has no yield return, so Generator writes one with continuations, as SNOBOL4clojure does with lazy-seq.
+    // A pattern's γ() returns new Generator() { protected Step body() { ... } }.  body() runs at the first
+    // MoveNext() and returns at its first
+    //     return yield_return(slice, () -> { ...the code after the yield...; return <the rest>; });
+    // The lambda (the code after the yield) runs at the next MoveNext(), when the matcher backtracks into it.
+    //     return yield_break();                          ends the generator
+    //     return yield_from(P.γ(), () -> <the rest>);     yields each match of P, then goes on with the rest
+    //     return for_each(P.γ(), (_1, next) -> ...);      foreach (var _1 in P.γ()) { ... yield ... }; next continues
+    // A loop that yields is a method that calls itself from the code after its yield (the loop()s below), and
+    // the state that lives across a yield is a field of the generator.  Each MoveNext() runs one continuation
+    // and returns, so resuming never deepens the Java stack.
+    @FunctionalInterface public interface Step { Step resume(); } // the code after a yield; null is the end
+/*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
     public static abstract class Generator implements Iterator<Slice>, Iterable<Slice> { // C#'s IEnumerator<Slice>
-        protected int state = 0;                                    // 0 at entry, -1 when done
         public Slice Current;
-        private boolean peeked = false, has = false;
-        protected abstract boolean advance();
-        public final boolean MoveNext() { peeked = false; return state >= 0 && advance(); }
-        protected final boolean yield_return(int resume, Slice slyce) { state = resume; Current = slyce; return true; }
-        protected final boolean yield_break() { state = -1; Current = null; return false; }
+        private Step next;                                          // the code after the last yield; null when done
+        private boolean started = false, peeked = false, has = false;
+        protected abstract Step body();                             // the generator's body, run at the first MoveNext()
+        public final boolean MoveNext() {
+            peeked = false;
+            if (started && next == null) return false;
+            var step = started ? next.resume() : body();
+            started = true;
+            if ((next = step) == null) Current = null;
+            return step != null;
+        }
+        protected final Step yield_return(Slice slyce, Step then) { Current = slyce; return then; }
+        protected final Step yield_return(Slice slyce)            { Current = slyce; return Generator::yield_break; }
+        protected static Step yield_break()                       { return null; }
+        protected final Step yield_from(Generator g)              { return yield_from(g, Generator::yield_break); }
+        protected final Step yield_from(Generator g, Step then) {
+            return g.MoveNext() ? yield_return(g.Current, () -> yield_from(g, then)) : then.resume();
+        }
+        protected final Step for_each(Generator g, BiFunction<Slice, Step, Step> body) {
+            return g.MoveNext() ? body.apply(g.Current, () -> for_each(g, body)) : null;
+        }
         @Override public final boolean hasNext() { if (!peeked) { has = MoveNext(); peeked = true; } return has; }
         @Override public final Slice next() { if (!hasNext()) throw new NoSuchElementException(); peeked = false; return Current; }
         @Override public final Iterator<Slice> iterator() { return this; }

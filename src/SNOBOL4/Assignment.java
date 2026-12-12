@@ -22,23 +22,15 @@ public class Assignment extends Composition {
         final PATTERN P; final Consumer<String> N;
         public _δ(PATTERN P, Consumer<String> N) { this.P = P; this.N = N; }
         @Override public String toString() { return "δ(" + pformat(P) + ", " + pformat(N) + ")"; }
-        @Override public Generator γ() { return new Generator() {
-            Generator _P;
-            @Override protected boolean advance() {
-                if (state == 0) {
-                    logger.debug("δ(%s, %s)", P, N);
-                    _P = P.γ();
-                }
-                while (_P.MoveNext()) {
-                    var _1 = _P.Current;
-                    var v = Ϣ(-1).subject.substring(_1.start, _1.stop);
-                    logger.debug("%s = δ(%r)", N, v);
-                    N.accept(v);
-                    return yield_return(1, _1);
-                }
-                return yield_break();
-            }
-        }; }
+        @Override public Generator γ() { return new Generator() { @Override protected Step body() {
+            logger.debug("δ(%s, %s)", P, N);
+            return for_each(P.γ(), (_1, next) -> {
+                var v = Ϣ(-1).subject.substring(_1.start, _1.stop);
+                logger.debug("%s = δ(%r)", N, v);
+                N.accept(v);
+                return yield_return(_1, next);
+            });
+        } }; }
     }
 /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
     // Conditional match assignment (after successful complete pattern match)
@@ -46,30 +38,19 @@ public class Assignment extends Composition {
         final PATTERN P; final Consumer<String> N;
         public _Δ(PATTERN P, Consumer<String> N) { this.P = P; this.N = N; }
         @Override public String toString() { return "Δ(" + pformat(P) + ", " + pformat(N) + ")"; }
-        @Override public Generator γ() { return new Generator() {
-            Generator _P; Slice _1;
-            @Override protected boolean advance() {
-                switch (state) {
-                    case 0:
-                        logger.debug("Δ(%s, %s)", P, N);
-                        _P = P.γ();
-                        break;
-                    case 1:
-                        logger.warning("%s = Δ(%r) backtracking...", N, _1);
-                        Ϣ(-1).cstack.remove(Ϣ(-1).cstack.size() - 1);
-                        break;
-                    default: return yield_break();
-                }
-                while (_P.MoveNext()) {
-                    var _1 = this._1 = _P.Current;
-                    logger.info("%s = Δ(%r) SUCCESS", N, _1);
-                    var subject = Ϣ(-1).subject;
-                    Ϣ(-1).cstack.add(() -> N.accept(subject.substring(_1.start, _1.stop)));
-                    return yield_return(1, _1);
-                }
-                return yield_break();
-            }
-        }; }
+        @Override public Generator γ() { return new Generator() { @Override protected Step body() {
+            logger.debug("Δ(%s, %s)", P, N);
+            return for_each(P.γ(), (_1, next) -> {
+                logger.info("%s = Δ(%r) SUCCESS", N, _1);
+                var subject = Ϣ(-1).subject;
+                Ϣ(-1).cstack.add(() -> N.accept(subject.substring(_1.start, _1.stop)));
+                return yield_return(_1, () -> {
+                    logger.warning("%s = Δ(%r) backtracking...", N, _1);
+                    Ϣ(-1).cstack.remove(Ϣ(-1).cstack.size() - 1);
+                    return next.resume();
+                });
+            });
+        } }; }
     }
 /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
     // Immediate cursor assignment during pattern matching
@@ -77,17 +58,14 @@ public class Assignment extends Composition {
         final IntConsumer N;
         public _Θ(IntConsumer N) { this.N = N; }
         @Override public String toString() { return "Θ(" + pformat(N) + ")"; }
-        @Override public Generator γ() { return new Generator() {
-            @Override protected boolean advance() { switch (state) {
-                case 0:
-                    logger.info("Θ(%s) SUCCESS", N);
-                    N.accept(Ϣ(-1).pos);
-                    return yield_return(1, new Slice(Ϣ(-1).pos, Ϣ(-1).pos));
-                case 1:
-                    logger.warning("Θ(%s) backtracking...", N);
-                    return yield_break();
-            } return yield_break(); }
-        }; }
+        @Override public Generator γ() { return new Generator() { @Override protected Step body() {
+            logger.info("Θ(%s) SUCCESS", N);
+            N.accept(Ϣ(-1).pos);
+            return yield_return(new Slice(Ϣ(-1).pos, Ϣ(-1).pos), () -> {
+                logger.warning("Θ(%s) backtracking...", N);
+                return yield_break();
+            });
+        } }; }
     }
 /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
     // Conditional cursor assignment (after successful complete pattern match)
@@ -95,19 +73,16 @@ public class Assignment extends Composition {
         final IntConsumer N;
         public _θ(IntConsumer N) { this.N = N; }
         @Override public String toString() { return "θ(" + pformat(N) + ")"; }
-        @Override public Generator γ() { return new Generator() {
-            @Override protected boolean advance() { switch (state) {
-                case 0:
-                    logger.info("θ(%s) SUCCESS", N);
-                    int pos = Ϣ(-1).pos;
-                    Ϣ(-1).cstack.add(() -> N.accept(pos));
-                    return yield_return(1, new Slice(Ϣ(-1).pos, Ϣ(-1).pos));
-                case 1:
-                    logger.warning("θ(%s) backtracking...", N);
-                    Ϣ(-1).cstack.remove(Ϣ(-1).cstack.size() - 1);
-                    return yield_break();
-            } return yield_break(); }
-        }; }
+        @Override public Generator γ() { return new Generator() { @Override protected Step body() {
+            logger.info("θ(%s) SUCCESS", N);
+            int pos = Ϣ(-1).pos;
+            Ϣ(-1).cstack.add(() -> N.accept(pos));
+            return yield_return(new Slice(Ϣ(-1).pos, Ϣ(-1).pos), () -> {
+                logger.warning("θ(%s) backtracking...", N);
+                Ϣ(-1).cstack.remove(Ϣ(-1).cstack.size() - 1);
+                return yield_break();
+            });
+        } }; }
     }
 /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
     // Immediate evaluation as test during pattern matching
@@ -115,23 +90,20 @@ public class Assignment extends Composition {
         final BooleanSupplier expression;
         public _Λ(BooleanSupplier expression) { this.expression = expression; }
         @Override public String toString() { return "Λ(" + pformat(expression) + ")"; }
-        @Override public Generator γ() { return new Generator() {
-            @Override protected boolean advance() { switch (state) {
-                case 0:
-                    logger.debug("Λ(function) evaluating...");
-                    boolean success = false;
-                    try { success = expression.getAsBoolean(); }
-                    catch (Exception e) { logger.error("Λ(function) EXCEPTION evaluating. (%r) FAIL!", e.getMessage()); return yield_break(); }
-                    if (success) {
-                        logger.info("Λ(function) SUCCESS");
-                        return yield_return(1, new Slice(Ϣ(-1).pos, Ϣ(-1).pos));
-                    } else logger.warning("Λ(function) FAIL!");
-                    return yield_break();
-                case 1:
+        @Override public Generator γ() { return new Generator() { @Override protected Step body() {
+            logger.debug("Λ(function) evaluating...");
+            boolean success = false;
+            try { success = expression.getAsBoolean(); }
+            catch (Exception e) { logger.error("Λ(function) EXCEPTION evaluating. (%r) FAIL!", e.getMessage()); return yield_break(); }
+            if (success) {
+                logger.info("Λ(function) SUCCESS");
+                return yield_return(new Slice(Ϣ(-1).pos, Ϣ(-1).pos), () -> {
                     logger.warning("Λ(function) backtracking...");
                     return yield_break();
-            } return yield_break(); }
-        }; }
+                });
+            } else logger.warning("Λ(function) FAIL!");
+            return yield_break();
+        } }; }
     }
 /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
     // Conditional match execution (after successful complete pattern match)
@@ -139,21 +111,18 @@ public class Assignment extends Composition {
         final Runnable command;
         public _λ(Runnable command) { this.command = command; }
         @Override public String toString() { return "λ(" + pformat(command) + ")"; }
-        @Override public Generator γ() { return new Generator() {
-            @Override protected boolean advance() { switch (state) {
-                case 0:
-                    logger.debug("λ(function) compiling...");
-                    if (command != null) {
-                        logger.info("λ(function) SUCCESS");
-                        Ϣ(-1).cstack.add(command);
-                        return yield_return(1, new Slice(Ϣ(-1).pos, Ϣ(-1).pos));
-                    } else return yield_return(2, new Slice(Ϣ(-1).pos, Ϣ(-1).pos));
-                case 1:
+        @Override public Generator γ() { return new Generator() { @Override protected Step body() {
+            logger.debug("λ(function) compiling...");
+            if (command != null) {
+                logger.info("λ(function) SUCCESS");
+                Ϣ(-1).cstack.add(command);
+                return yield_return(new Slice(Ϣ(-1).pos, Ϣ(-1).pos), () -> {
                     logger.warning("λ(function) backtracking...");
                     Ϣ(-1).cstack.remove(Ϣ(-1).cstack.size() - 1);
                     return yield_break();
-            } return yield_break(); }
-        }; }
+                });
+            } else return yield_return(new Slice(Ϣ(-1).pos, Ϣ(-1).pos));
+        } }; }
     }
 }
 /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/

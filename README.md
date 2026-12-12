@@ -26,40 +26,50 @@ SEARCH("apple,42", csv);               // word="apple"  rest="42"
 ## Generators without `yield`
 
 Each pattern's `γ()` is a generator in Python (`yield`) and C# (`yield return`). It
-yields one match after another, and backtracking resumes it. The Clojure port
-builds the same thing from `lazy-seq` continuations.
-
-Java has no generator statement. Its `yield` keyword only returns a value from a
-`switch` expression. So each `γ()` here returns a `Generator`: a hand-written
-version of the state machine the C# compiler builds from a `yield return` method.
+yields one match after another, and backtracking resumes it. Java has no generator
+statement: its `yield` keyword only returns a value from a `switch` expression.
+So `Core.Generator` builds one from continuations, as SNOBOL4clojure does with
+`lazy-seq`. A `γ` reads in order: the code before the yield, then the yield, then
+the code that runs on backtracking.
 
 ```java
-@Override public Generator γ() { return new Generator() {
-    int pos0;                                         // locals that live across a yield are fields
-    @Override protected boolean advance() { switch (state) {
-        case 0:                                       // first MoveNext(): run to the first yield
-            pos0 = Ϣ(-1).pos;
-            Ϣ(-1).pos = Ϣ(-1).subject.length();
-            return yield_return(1, new Slice(pos0, Ϣ(-1).pos));   // yield return …; resume at case 1
-        case 1:                                       // backtracking: the code after the yield
-            Ϣ(-1).pos = pos0;
-            return yield_break();                     // yield break
-    } return yield_break(); }
-}; }
+@Override public Generator γ() { return new Generator() { @Override protected Step body() {
+    int pos0 = Ϣ(-1).pos;
+    Ϣ(-1).pos = Ϣ(-1).subject.length();
+    return yield_return(new Slice(pos0, Ϣ(-1).pos), () -> {    // yield return …;
+        Ϣ(-1).pos = pos0;                                       // the code after the yield, run on backtracking
+        return yield_break();
+    });
+} }; }
 ```
 
-`Generator` has C#'s `MoveNext()` / `Current`. It is also a Java `Iterator<Slice>`
-and `Iterable<Slice>`, so `for (var sl : P.γ())` works.
-Java does not allow a `case` label inside a loop. So a generator that yields
-from inside a loop (ARB, BAL, BREAKX, Σ, Π, ρ, ARBNO) first switches on `state`
-to the resume point, then runs the loop body.
+| C#                                          | Java                                                   |
+|---------------------------------------------|--------------------------------------------------------|
+| `yield return x;` then the rest             | `return yield_return(x, () -> { the rest });`          |
+| `yield return x;` at the end                | `return yield_return(x);`                              |
+| `yield break;`, or falling off the end      | `return yield_break();`                                |
+| `foreach (var _1 in P.γ()) yield return _1;` then the rest | `return yield_from(P.γ(), () -> the rest);` |
+| `foreach (var _1 in P.γ()) { …; yield return _1; … }` | `return for_each(P.γ(), (_1, next) -> { …; return yield_return(_1, () -> { …; return next.resume(); }); });` |
+| a loop with a `yield` inside                | a method `loop()` that the code after its yield calls again |
+| a local that lives across a `yield`         | a field of the `Generator`, or an effectively final local the lambda captures |
+
+`body()` runs at the first `MoveNext()`, and each later `MoveNext()` runs one
+continuation, so resuming never deepens the Java stack. `Generator` has C#'s
+`MoveNext()` / `Current`, and is also a Java `Iterator<Slice>` and `Iterable<Slice>`,
+so `for (var sl : P.γ())` works.
+
+**The cost:** each yield allocates its continuation lambda, and the JIT can't inline
+through the continuation calls. On grammar-heavy work (the Porter stemmer, the
+JSON parsers) this is about 2× slower than writing each generator as a hand-coded
+`switch (state)` state machine, as the C# compiler does. It is still about 20×
+faster than SNOBOL4clojure.
 
 ## Mapping from C#
 
 | C#                              | Java                                      |
 |---------------------------------|-------------------------------------------|
 | `using static SNOBOL4.S4;`      | `import static SNOBOL4.S4.*;`             |
-| `IEnumerable<Slice> γ()` + `yield return` | `Generator γ()` + `yield_return(state, slice)` |
+| `IEnumerable<Slice> γ()` + `yield return` | `Generator γ()` + `yield_return(slice, () -> …)` |
 | `Ϣ[^1]` (Python `Ϣ[-1]`)        | `Ϣ(-1)`; the stack itself is `Ϣ()`        |
 | `P + Q`, `P \| Q`, `P & Q`      | `Σ(P, Q, …)` or `P.Σ(Q)`; `Π(P, Q, …)` or `P.Π(Q)`; `ρ(P, Q)` or `P.ρ(Q)` |
 | `~P`                            | `π(P)` or `P.π()`                         |
@@ -80,7 +90,7 @@ inherited, so `S4` exposes them all under one name, as C#'s `static partial clas
 ```
 SNOBOL4java/
   src/SNOBOL4/
-    Core.java          F  Γ  Generator  PATTERN  Slice  NULL  SNOBOL (match frame)  Ϣ
+    Core.java          F  Γ  Generator  Step  PATTERN  Slice  NULL  SNOBOL (match frame)  Ϣ
     Primitives.java    σ ANY NOTANY SPAN NSPAN BREAK BREAKX POS RPOS LEN TAB RTAB REM
                        ARB MARB BAL ε FAIL ABORT SUCCEED α ω FENCE
     Composition.java   Σ Π ρ π ARBNO MARBNO ζ

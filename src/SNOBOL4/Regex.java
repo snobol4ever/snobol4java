@@ -33,27 +33,23 @@ public class Regex extends ShiftReduce {
         final String rex; final BiConsumer<String, String> N;
         public _Φ(String rex, BiConsumer<String, String> N) { this.rex = rex; this.N = N; }
         @Override public String toString() { return "Φ(" + pformat(rex) + ")"; }
-        @Override public Generator γ() { return new Generator() {
-            int pos0;
-            @Override protected boolean advance() { switch (state) {
-                case 0:
-                    var matches = re_match(rex, Ϣ(-1).subject, Ϣ(-1).pos);
-                    if (matches != null) {
-                        pos0 = Ϣ(-1).pos;
-                        if (pos0 == matches.start()) {
-                            Ϣ(-1).pos = matches.end();
-                            for (var g : named_groups(matches))
-                                if (matches.group(g.getValue()) != null)
-                                    N.accept(g.getKey(), matches.group(g.getValue()));
-                            return yield_return(1, new Slice(pos0, Ϣ(-1).pos));
-                        } else throw new RuntimeException("Yikes! Internal error.");
-                    }
-                    return yield_break();
-                case 1:
-                    Ϣ(-1).pos = pos0;
-                    return yield_break();
-            } return yield_break(); }
-        }; }
+        @Override public Generator γ() { return new Generator() { @Override protected Step body() {
+            var matches = re_match(rex, Ϣ(-1).subject, Ϣ(-1).pos);
+            if (matches != null) {
+                int pos0 = Ϣ(-1).pos;
+                if (pos0 == matches.start()) {
+                    Ϣ(-1).pos = matches.end();
+                    for (var g : named_groups(matches))
+                        if (matches.group(g.getValue()) != null)
+                            N.accept(g.getKey(), matches.group(g.getValue()));
+                    return yield_return(new Slice(pos0, Ϣ(-1).pos), () -> {
+                        Ϣ(-1).pos = pos0;
+                        return yield_break();
+                    });
+                } else throw new RuntimeException("Yikes! Internal error.");
+            }
+            return yield_break();
+        } }; }
     }
 /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
     // Regular Expression pattern matching (with conditional assignments)
@@ -61,34 +57,31 @@ public class Regex extends ShiftReduce {
         final String rex; final BiConsumer<String, String> N;
         public _φ(String rex, BiConsumer<String, String> N) { this.rex = rex; this.N = N; }
         @Override public String toString() { return "φ(" + pformat(rex) + ")"; }
-        @Override public Generator γ() { return new Generator() {
-            int pos0, push_count;
-            @Override protected boolean advance() { switch (state) {
-                case 0:
-                    var matches = re_match(rex, Ϣ(-1).subject, Ϣ(-1).pos);
-                    if (matches != null) {
-                        pos0 = Ϣ(-1).pos;
-                        if (pos0 == matches.start()) {
-                            Ϣ(-1).pos = matches.end();
-                            push_count = 0;
-                            for (var g : named_groups(matches)) {
-                                if (matches.group(g.getValue()) != null) {
-                                    push_count += 1;
-                                    var name = g.getKey(); var value = matches.group(g.getValue());
-                                    Ϣ(-1).cstack.add(() -> N.accept(name, value));
-                                }
-                            }
-                            return yield_return(1, new Slice(pos0, Ϣ(-1).pos));
-                        } else throw new RuntimeException("Yikes! Internal error.");
+        @Override public Generator γ() { return new Generator() { @Override protected Step body() {
+            var matches = re_match(rex, Ϣ(-1).subject, Ϣ(-1).pos);
+            if (matches != null) {
+                int pos0 = Ϣ(-1).pos;
+                if (pos0 == matches.start()) {
+                    Ϣ(-1).pos = matches.end();
+                    int push_count = 0;
+                    for (var g : named_groups(matches)) {
+                        if (matches.group(g.getValue()) != null) {
+                            push_count += 1;
+                            var name = g.getKey(); var value = matches.group(g.getValue());
+                            Ϣ(-1).cstack.add(() -> N.accept(name, value));
+                        }
                     }
-                    return yield_break();
-                case 1:
-                    for (int i = 0; i < push_count; i++)
-                        Ϣ(-1).cstack.remove(Ϣ(-1).cstack.size() - 1);
-                    Ϣ(-1).pos = pos0;
-                    return yield_break();
-            } return yield_break(); }
-        }; }
+                    int pushed = push_count;
+                    return yield_return(new Slice(pos0, Ϣ(-1).pos), () -> {
+                        for (int i = 0; i < pushed; i++)
+                            Ϣ(-1).cstack.remove(Ϣ(-1).cstack.size() - 1);
+                        Ϣ(-1).pos = pos0;
+                        return yield_break();
+                    });
+                } else throw new RuntimeException("Yikes! Internal error.");
+            }
+            return yield_break();
+        } }; }
     }
 }
 /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
