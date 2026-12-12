@@ -1,4 +1,5 @@
 # SNOBOL4java
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 A Java port of the SNOBOL4 pattern-matching engine, ported from
 [SNOBOL4csharp](https://github.com/LCherryholmes/SNOBOL4csharp) and
